@@ -213,7 +213,8 @@ final class KeypadView extends View {
         } else if (k == ENTER) {
             text(c, "↵", x, y, r.height() * 0.5f, ink, true);
         } else {
-            text(c, t9 ? "T9 on" : "T9 off", x, y, r.height() * 0.36f, t9 ? Color.WHITE : ink, true);
+            text(c, t9 ? "T9 on" : "T9 off", x, y - r.height() * 0.12f, r.height() * 0.34f, t9 ? Color.WHITE : ink, true);
+            text(c, "hold", x, y + r.height() * 0.24f, r.height() * 0.24f, t9 ? Color.WHITE : subInk, false);
         }
     }
 

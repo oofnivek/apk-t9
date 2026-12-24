@@ -25,7 +25,7 @@ Works on Android 10 (API 29) and later.
 
 **Multi-tap mode**: press a key repeatedly to cycle its letters. A letter is accepted after 1 second, or when you press another key or ▶.
 
-The **T9 on/off** key (blue when on) switches between them; the choice is remembered. Password, email, web address and terminal fields always start in multi-tap.
+Holding the **T9 on/off** key (blue when on) switches between them; the choice is remembered. Password, email, web address and terminal fields always start in multi-tap.
 
 | Key | Tap | Hold |
 |---|---|---|
@@ -36,12 +36,12 @@ The **T9 on/off** key (blue when on) switches between them; the choice is rememb
 | # | abc / Abc / ABC (also changes the word being typed) | 123 mode on/off |
 | ⌫ | delete | keep deleting |
 | ◀ ▶ | move cursor (▶ accepts the word or letter) | keep moving |
-| ↵ | enter, or the app's action (send, search...) | |
-| T9 on/off | switch between T9 and multi-tap | choose another keyboard |
+| ↵ | enter, or the app's action (send, search...) | choose another keyboard |
+| T9 on/off | nothing (avoids accidental switches) | switch between T9 and multi-tap |
 
 You can also tap a word or character in the strip above the keys to pick it.
 
-**New words**: when T9 doesn't know a word, press `*` (or hold it at any time) and spell it with multi-tap. It is remembered once you finish it with a space, punctuation or enter. Learned words stay on the phone, are never taken from password fields, and can be cleared in the app.
+**New words**: when T9 doesn't know a word, press `*` (or hold it at any time) and spell it with multi-tap. It is remembered once you finish it with a space, punctuation or enter. Learned words stay on the phone, are never taken from password fields, and can be viewed, added and deleted in the app.
 
 Number and phone fields start in 123 mode, where `*` and `#` become `.` and `-` in number fields, or `/` and `:` in date fields; in phone fields, hold 0 for `+`.
 
@@ -63,7 +63,8 @@ src/t9/app/
   KeypadView.java      draws the keypad, handles touch / hold / repeat
   MultiTap.java        character tables and cycling state
   Dictionary.java      finds words by digits (binary search in words.txt)
-  MainActivity.java    setup screen, help, forget learned words
+  MainActivity.java    setup screen, help, learned words list
+  LearnedWords.java    stores the learned words
 assets/words.txt       ~124,000 words, sorted by digits then frequency
 tools/make_dict.py     regenerates words.txt
 ```

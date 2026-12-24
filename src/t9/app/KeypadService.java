@@ -12,10 +12,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -28,9 +25,7 @@ import java.util.Set;
 public class KeypadService extends InputMethodService implements KeypadView.Listener {
     private static final int LOWER = 0, ONCE = 1, CAPS = 2;
     private static final int NEXT_LETTER_MS = 1000;
-    static final String PREFS = "t9", LEARNED = "learned", PREDICT = "predict";
-
-    private static Dictionary dictionary;
+    static final String PREFS = "t9", PREDICT = "predict";
 
     private final MultiTap tap = new MultiTap();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -56,15 +51,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         new Thread(new Runnable() { public void run() { dictionary(); }}).start();
     }
 
-    private Dictionary dictionary() {
-        synchronized (KeypadService.class) {
-            if (dictionary == null) {
-                try (InputStream in = getAssets().open("words.txt")) { dictionary = new Dictionary(in); }
-                catch (IOException e) { throw new IllegalStateException(e); }
-            }
-            return dictionary;
-        }
-    }
+    private Dictionary dictionary() { return Dictionary.get(getAssets()); }
 
     @Override public View onCreateInputView() {
         view = new KeypadView(this, this);
@@ -160,8 +147,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
                 if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
                 break;
             case KeypadView.T9:
-                toggleT9();
-                break;
+                break;  // hold only: it is too easy to hit by accident
             case '#':
                 if (digits) { type(hashKey()); break; }
                 if (word.isEmpty()) commitPending();
@@ -195,7 +181,8 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         if (key == '#') { commitPending(); digits = !digits; }
-        else if (key == KeypadView.T9) { commitPending(); showPicker(); }
+        else if (key == KeypadView.T9) toggleT9();
+        else if (key == KeypadView.ENTER) { commitPending(); showPicker(); }
         else if (key == '*' && !word.isEmpty()) startSpelling(ic);
         else if (key == '*' && !digits) { commitPending(); cycle(ic, key, MultiTap.MORE_SYMBOLS); }
         else if (key == '0' && digits) type(isClass(InputType.TYPE_CLASS_PHONE) ? "+" : numericField() ? "0" : " ");
@@ -228,7 +215,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
 
     private void lookUp(InputConnection ic, String digits) {
         word = digits;
-        match = dictionary().find(digits, learned());
+        match = dictionary().find(digits, learned().all());
         choice = 0;
         ic.setComposingText(pendingText(), 1);
     }
@@ -261,16 +248,12 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         CharSequence before = ic.getTextBeforeCursor(w.length() + after.length(), 0);
         if (before == null || !(w + after).equalsIgnoreCase(before.toString())) return;
         while (w.endsWith("'")) w = w.substring(0, w.length() - 1);
-        if (!w.matches("[A-Za-z][A-Za-z']+") || dictionary().contains(w)) return;
-        Set<String> all = new LinkedHashSet<String>(learned());
-        if (all.add(w)) prefs().edit().putStringSet(LEARNED, all).apply();
+        if (LearnedWords.valid(w) && !dictionary().contains(w, false)) learned().add(w);
     }
 
     private SharedPreferences prefs() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
 
-    private Set<String> learned() {
-        return prefs().getStringSet(LEARNED, Collections.<String>emptySet());
-    }
+    private LearnedWords learned() { return new LearnedWords(prefs()); }
 
     // ---- text ----
 

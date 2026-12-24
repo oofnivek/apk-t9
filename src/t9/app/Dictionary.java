@@ -1,5 +1,7 @@
 package t9.app;
 
+import android.content.res.AssetManager;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,6 +16,8 @@ final class Dictionary {
     private static final String KEY_OF = "22233344455566677778889999";  // a..z
     private static final char OFFENSIVE = '!';
 
+    private static Dictionary shared;
+
     private final byte[] data;
     private final int[] lines;  // start offset of each line, plus the end of the data
 
@@ -26,6 +30,15 @@ final class Dictionary {
         for (byte b : data) if (b == '\n') count++;
         lines = new int[count + 1];
         for (int i = 0, line = 0; i < data.length; i++) if (data[i] == '\n') lines[++line] = i + 1;
+    }
+
+    /** Loads the word list on first use. */
+    static synchronized Dictionary get(AssetManager assets) {
+        if (shared == null) {
+            try (InputStream in = assets.open("words.txt")) { shared = new Dictionary(in); }
+            catch (IOException e) { throw new IllegalStateException(e); }
+        }
+        return shared;
     }
 
     /** Result of a lookup. words is never empty. */
@@ -72,10 +85,10 @@ final class Dictionary {
         return new Match(Arrays.asList(guess), false, true);
     }
 
-    boolean contains(String word) {
+    boolean contains(String word, boolean matchCase) {
         String digits = digitsOf(word);
         for (int i = lowerBound(digits); i < lines.length - 1 && compare(i, digits) == 0; i++)
-            if (word(i).equalsIgnoreCase(word)) return true;
+            if (matchCase ? word(i).equals(word) : word(i).equalsIgnoreCase(word)) return true;
         return false;
     }
 
