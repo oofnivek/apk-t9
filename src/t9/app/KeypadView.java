@@ -1,6 +1,7 @@
 package t9.app;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -30,10 +31,9 @@ final class KeypadView extends View {
     private static final int HOLD_MS = 400, REPEAT_MS = 60;
     private static final String CONTROLS = "CE<>T", PAD = "123456789*0#";
 
-    private static final int BODY = Color.rgb(27, 38, 59), KEY = Color.rgb(214, 220, 229),
-            KEY_DOWN = Color.rgb(150, 165, 190), CTRL = Color.rgb(65, 82, 112),
-            CTRL_DOWN = Color.rgb(98, 118, 152), LCD = Color.rgb(155, 188, 90),
-            INK = Color.rgb(24, 36, 20), DARK = Color.rgb(20, 28, 45);
+    // Colours in the style of Samsung Keyboard's light and dark themes.
+    private boolean dark;
+    private int body, key, keyDown, ctrl, ctrlDown, ink, subInk, accent;
 
     private final Listener listener;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -70,7 +70,30 @@ final class KeypadView extends View {
         listener = l;
         dp = getResources().getDisplayMetrics().density;
         for (int i = 0; i < rects.length; i++) rects[i] = new RectF();
+        loadColors(getResources().getConfiguration());
     }
+
+    private void loadColors(Configuration c) {
+        dark = (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        body = dark ? Color.rgb(23, 23, 26) : Color.rgb(233, 235, 239);
+        key = dark ? Color.rgb(62, 62, 67) : Color.rgb(255, 255, 255);
+        keyDown = dark ? Color.rgb(98, 98, 104) : Color.rgb(200, 204, 212);
+        ctrl = dark ? Color.rgb(42, 42, 46) : Color.rgb(209, 213, 220);
+        ctrlDown = dark ? Color.rgb(78, 78, 84) : Color.rgb(178, 183, 193);
+        ink = dark ? Color.rgb(250, 250, 250) : Color.rgb(28, 28, 30);
+        subInk = dark ? Color.rgb(182, 182, 188) : Color.rgb(95, 98, 105);
+        accent = dark ? Color.rgb(62, 145, 255) : Color.rgb(3, 105, 220);
+    }
+
+    @Override protected void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        loadColors(c);
+        invalidate();
+    }
+
+    boolean isDark() { return dark; }
+
+    int background() { return body; }
 
     /** choices are shown in the display; selected is the highlighted one, or -1 for a plain message. */
     void show(String mode, boolean t9, boolean upper, boolean digits, String starKey, String hashKey,
@@ -141,33 +164,31 @@ final class KeypadView extends View {
     // ---- drawing ----
 
     @Override protected void onDraw(Canvas c) {
-        c.drawColor(BODY);
+        c.drawColor(body);
         drawLcd(c);
         for (int i = 0; i < codes.length; i++) {
             RectF r = rects[i];
-            boolean ctrl = i < 5, down = i == pressed;
-            boolean lit = codes[i] == T9 && t9 && !down;  // green while T9 is on
-            paint.setColor(lit ? LCD : ctrl ? (down ? CTRL_DOWN : CTRL) : (down ? KEY_DOWN : KEY));
-            c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
-            if (ctrl) drawControl(c, codes[i], r); else drawPadKey(c, codes[i], r);
+            boolean control = i < 5, down = i == pressed;
+            boolean lit = codes[i] == T9 && t9 && !down;  // highlighted while T9 is on
+            paint.setColor(lit ? accent : control ? (down ? ctrlDown : ctrl) : (down ? keyDown : key));
+            c.drawRoundRect(r, 10 * dp, 10 * dp, paint);
+            if (control) drawControl(c, codes[i], r); else drawPadKey(c, codes[i], r);
         }
     }
 
     private void drawLcd(Canvas c) {
-        paint.setColor(LCD);
-        c.drawRoundRect(lcd, 6 * dp, 6 * dp, paint);
         float size = lcd.height() * 0.55f;
-        text(c, mode, lcd.right - modeWidth() / 2, lcd.centerY(), size * 0.8f, INK, true);
+        text(c, mode, lcd.right - modeWidth() / 2, lcd.centerY(), size * 0.8f, subInk, false);
         c.save();
         c.clipRect(lcd.left, lcd.top, lcd.right - modeWidth(), lcd.bottom);
         for (int i = 0; i < choices.length; i++) {
             float l = edges[i], r = edges[i + 1];
             boolean on = i == selected;
             if (on) {
-                paint.setColor(INK);
-                c.drawRoundRect(l, lcd.top + 2 * dp, r, lcd.bottom - 2 * dp, 4 * dp, 4 * dp, paint);
+                paint.setColor(accent);
+                c.drawRoundRect(l, lcd.top + 2 * dp, r, lcd.bottom - 2 * dp, 8 * dp, 8 * dp, paint);
             }
-            text(c, choices[i], (l + r) / 2, lcd.centerY(), size, on ? LCD : INK, true);
+            text(c, choices[i], (l + r) / 2, lcd.centerY(), size, on ? Color.WHITE : ink, on);
         }
         c.restore();
     }
@@ -180,19 +201,19 @@ final class KeypadView extends View {
             float d = k == LEFT ? -s : s;
             Path p = new Path();
             p.moveTo(x + d, y); p.lineTo(x - d * 0.7f, y - s); p.lineTo(x - d * 0.7f, y + s); p.close();
-            paint.setColor(Color.WHITE);
+            paint.setColor(ink);
             c.drawPath(p, paint);
         } else if (k == CLEAR) {
             Path p = new Path();
             p.moveTo(x - s * 1.6f, y); p.lineTo(x - s * 0.7f, y - s); p.lineTo(x + s * 1.4f, y - s);
             p.lineTo(x + s * 1.4f, y + s); p.lineTo(x - s * 0.7f, y + s); p.close();
-            paint.setColor(Color.WHITE);
+            paint.setColor(ink);
             c.drawPath(p, paint);
-            text(c, "×", x + s * 0.3f, y, s * 2.2f, CTRL, true);
+            text(c, "×", x + s * 0.3f, y, s * 2.2f, ctrl, true);
         } else if (k == ENTER) {
-            text(c, "↵", x, y, r.height() * 0.5f, Color.WHITE, true);
+            text(c, "↵", x, y, r.height() * 0.5f, ink, true);
         } else {
-            text(c, t9 ? "T9 on" : "T9 off", x, y, r.height() * 0.36f, t9 ? INK : Color.WHITE, true);
+            text(c, t9 ? "T9 on" : "T9 off", x, y, r.height() * 0.36f, t9 ? Color.WHITE : ink, true);
         }
     }
 
@@ -209,9 +230,9 @@ final class KeypadView extends View {
             }
         } else if (k == '#') sub = "abc";
         float h = r.height();
-        if (sub.isEmpty()) { text(c, main, r.centerX(), r.centerY(), h * 0.5f, DARK, true); return; }
-        text(c, main, r.left + r.width() * 0.24f, r.centerY(), h * 0.5f, DARK, true);
-        text(c, sub, r.left + r.width() * 0.66f, r.centerY(), h * 0.32f, DARK, false);
+        if (sub.isEmpty()) { text(c, main, r.centerX(), r.centerY(), h * 0.46f, ink, false); return; }
+        text(c, main, r.left + r.width() * 0.24f, r.centerY(), h * 0.46f, ink, false);
+        text(c, sub, r.left + r.width() * 0.66f, r.centerY(), h * 0.32f, subInk, false);
     }
 
     private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {

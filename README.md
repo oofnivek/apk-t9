@@ -1,6 +1,6 @@
 # T9 Keypad
 
-A simple Android keyboard that works like an old Nokia phone keypad, with predictive T9 (one press per letter) and classic multi-tap. English only. It works offline and asks for no permissions.
+A simple Android keyboard that works like an old Nokia phone keypad, with predictive T9 (one press per letter) and classic multi-tap. English only. It works offline and asks for no permissions. The colours follow the system light/dark setting, in the style of Samsung Keyboard.
 
 Works on Android 10 (API 29) and later.
 
@@ -25,7 +25,7 @@ Works on Android 10 (API 29) and later.
 
 **Multi-tap mode**: press a key repeatedly to cycle its letters. A letter is accepted after 1 second, or when you press another key or ▶.
 
-The **T9 on/off** key (green when on) switches between them; the choice is remembered. Password, email, web address and terminal fields always start in multi-tap.
+The **T9 on/off** key (blue when on) switches between them; the choice is remembered. Password, email, web address and terminal fields always start in multi-tap.
 
 | Key | Tap | Hold |
 |---|---|---|
@@ -39,7 +39,7 @@ The **T9 on/off** key (green when on) switches between them; the choice is remem
 | ↵ | enter, or the app's action (send, search...) | |
 | T9 on/off | switch between T9 and multi-tap | choose another keyboard |
 
-You can also tap a word or character in the green strip to pick it.
+You can also tap a word or character in the strip above the keys to pick it.
 
 **New words**: when T9 doesn't know a word, press `*` (or hold it at any time) and spell it with multi-tap. It is remembered once you finish it with a space, punctuation or enter. Learned words stay on the phone, are never taken from password fields, and can be cleared in the app.
 

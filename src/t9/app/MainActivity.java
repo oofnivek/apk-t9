@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
                 + "▶: accept the word or letter\n"
                 + "Hold any number key for its digit\n"
                 + "T9 on/off: switch to pressing repeatedly for each letter; hold to change keyboard\n\n"
-                + "Tap a word in the green strip to pick it.\n\n"
+                + "Tap a word in the strip above the keys to pick it.\n\n"
                 + "Skip apostrophes: 3668 gives don't.");
         root.addView(help);
 

@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
@@ -87,6 +88,18 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         manualCase = false;
         autoCapital();
         refresh();
+        colorNavigationBar();
+    }
+
+    /** Makes the system bar under the keyboard match its light or dark colours. */
+    private void colorNavigationBar() {
+        Window w = getWindow().getWindow();
+        if (w == null || view == null) return;
+        w.setNavigationBarColor(view.background());
+        View decor = w.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        int light = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        decor.setSystemUiVisibility(view.isDark() ? flags & ~light : flags | light);
     }
 
     @Override public void onFinishInputView(boolean finishing) {
