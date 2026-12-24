@@ -1,0 +1,277 @@
+package t9.app;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowInsets;
+
+/** Draws the keypad and turns touches into key events. Knows nothing about text. */
+final class KeypadView extends View {
+    static final char LEFT = '<', RIGHT = '>', CLEAR = 'C', ENTER = 'E', SWITCH = 'G';
+
+    interface Listener {
+        void onPress(char key);
+        void onTap(char key);
+        void onHold(char key);
+        /** Always follows onPress, after any onTap/onHold. */
+        void onRelease();
+        void onPick(int index);
+        /** The mode label in the corner of the display was tapped. */
+        void onMode();
+    }
+
+    private static final int HOLD_MS = 400, REPEAT_MS = 60;
+    private static final String CONTROLS = "G<>EC", PAD = "123456789*0#";
+
+    private static final int BODY = Color.rgb(27, 38, 59), KEY = Color.rgb(214, 220, 229),
+            KEY_DOWN = Color.rgb(150, 165, 190), CTRL = Color.rgb(65, 82, 112),
+            CTRL_DOWN = Color.rgb(98, 118, 152), LCD = Color.rgb(155, 188, 90),
+            INK = Color.rgb(24, 36, 20), DARK = Color.rgb(20, 28, 45);
+
+    private final Listener listener;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final float dp;
+    private final char[] codes = (CONTROLS + PAD).toCharArray();
+    private final RectF[] rects = new RectF[codes.length];
+    private final RectF lcd = new RectF();
+    private float rowH;
+    private int bottomInset;
+
+    private String mode = "", starLabel = "";
+    private String[] choices = {};  // characters or words in the display
+    private float[] edges = {0};    // choice i spans edges[i]..edges[i + 1]
+    private int selected;
+    private boolean upper, digits;
+    private String starKey = "*", hashKey = "#";
+
+    private int pressed = -1, pointer = -1;
+    private boolean held;
+
+    private final Runnable hold = new Runnable() { public void run() {
+        if (pressed < 0) return;
+        char k = codes[pressed];
+        boolean repeats = k == CLEAR || k == LEFT || k == RIGHT;
+        if (!held) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        held = true;
+        if (repeats) { listener.onTap(k); handler.postDelayed(this, REPEAT_MS); }
+        else listener.onHold(k);
+    }};
+
+    KeypadView(Context c, Listener l) {
+        super(c);
+        listener = l;
+        dp = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < rects.length; i++) rects[i] = new RectF();
+    }
+
+    /** choices are shown in the display; selected is the highlighted one, or -1 for a plain message. */
+    void show(String mode, boolean upper, boolean digits, String starKey, String hashKey,
+              String starLabel, String[] choices, int selected) {
+        this.mode = mode; this.upper = upper; this.digits = digits;
+        this.starKey = starKey; this.hashKey = hashKey;
+        this.starLabel = starLabel; this.choices = choices; this.selected = selected;
+        layoutChoices();
+        invalidate();
+    }
+
+    /** Sizes each choice, then scrolls so the selected one is visible. */
+    private void layoutChoices() {
+        int n = choices.length;
+        edges = new float[n + 1];
+        float room = lcd.width() - modeWidth();
+        paint.setTextSize(lcd.height() * 0.55f);
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        for (int i = 0; i < n; i++) {
+            float w = choices[i].length() == 1 ? Math.min(40 * dp, room / n)
+                    : paint.measureText(choices[i]) + 14 * dp;
+            edges[i + 1] = edges[i] + w;
+        }
+        int first = 0;
+        while (selected >= 0 && first < selected && edges[selected + 1] - edges[first] > room) first++;
+        float shift = lcd.left - edges[first];
+        for (int i = 0; i <= n; i++) edges[i] += shift;
+    }
+
+    // ---- layout ----
+
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); requestApplyInsets(); }
+
+    @Override protected void onDetachedFromWindow() { cancelTouch(); super.onDetachedFromWindow(); }
+
+    @Override public WindowInsets onApplyWindowInsets(WindowInsets in) {
+        // targetSdk 35+ may draw the keyboard behind the navigation bar
+        int b = in.getSystemWindowInsetBottom();
+        if (b != bottomInset) { bottomInset = b; requestLayout(); }
+        return in;
+    }
+
+    @Override protected void onMeasure(int ws, int hs) {
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        rowH = Math.min(54 * dp, screenH * 0.55f / 5.6f);
+        setMeasuredDimension(MeasureSpec.getSize(ws), Math.round(rowH * 5.6f + 4 * dp) + bottomInset);
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        float gap = 3 * dp, y = 4 * dp;
+        lcd.set(gap * 2, y, w - gap * 2, y + rowH * 0.7f - gap);
+        y += rowH * 0.7f;
+        for (int i = 0; i < 5; i++)
+            rects[i].set(w * i / 5f + gap, y + gap, w * (i + 1) / 5f - gap, y + rowH * 0.9f - gap);
+        y += rowH * 0.9f;
+        for (int i = 0; i < 12; i++) {
+            int col = i % 3, row = i / 3;
+            rects[5 + i].set(w * col / 3f + gap, y + row * rowH + gap,
+                    w * (col + 1) / 3f - gap, y + (row + 1) * rowH - gap);
+        }
+        layoutChoices();
+    }
+
+    // ---- drawing ----
+
+    @Override protected void onDraw(Canvas c) {
+        c.drawColor(BODY);
+        drawLcd(c);
+        for (int i = 0; i < codes.length; i++) {
+            RectF r = rects[i];
+            boolean ctrl = i < 5, down = i == pressed;
+            paint.setColor(ctrl ? (down ? CTRL_DOWN : CTRL) : (down ? KEY_DOWN : KEY));
+            float radius = ctrl ? r.height() / 2 : 12 * dp;
+            c.drawRoundRect(r, radius, radius, paint);
+            if (ctrl) drawControl(c, codes[i], r); else drawPadKey(c, codes[i], r);
+        }
+    }
+
+    private void drawLcd(Canvas c) {
+        paint.setColor(LCD);
+        c.drawRoundRect(lcd, 6 * dp, 6 * dp, paint);
+        float size = lcd.height() * 0.55f;
+        text(c, mode, lcd.right - modeWidth() / 2, lcd.centerY(), size * 0.8f, INK, true);
+        c.save();
+        c.clipRect(lcd.left, lcd.top, lcd.right - modeWidth(), lcd.bottom);
+        for (int i = 0; i < choices.length; i++) {
+            float l = edges[i], r = edges[i + 1];
+            boolean on = i == selected;
+            if (on) {
+                paint.setColor(INK);
+                c.drawRoundRect(l, lcd.top + 2 * dp, r, lcd.bottom - 2 * dp, 4 * dp, 4 * dp, paint);
+            }
+            text(c, choices[i], (l + r) / 2, lcd.centerY(), size, on ? LCD : INK, true);
+        }
+        c.restore();
+    }
+
+    private float modeWidth() { return 64 * dp; }
+
+    private void drawControl(Canvas c, char k, RectF r) {
+        float s = r.height() * 0.24f, x = r.centerX(), y = r.centerY();
+        if (k == LEFT || k == RIGHT) {
+            float d = k == LEFT ? -s : s;
+            Path p = new Path();
+            p.moveTo(x + d, y); p.lineTo(x - d * 0.7f, y - s); p.lineTo(x - d * 0.7f, y + s); p.close();
+            paint.setColor(Color.WHITE);
+            c.drawPath(p, paint);
+        } else {
+            String label = k == CLEAR ? "C" : k == ENTER ? "↵" : "🌐";
+            text(c, label, x, y, r.height() * 0.5f, Color.WHITE, true);
+        }
+    }
+
+    private void drawPadKey(Canvas c, char k, RectF r) {
+        String main = k == '*' ? starKey : k == '#' ? hashKey : String.valueOf(k), sub = "";
+        if (!digits) {
+            if (k == '1') sub = ".,?!";
+            else if (k == '0') sub = "space";
+            else if (k == '*') sub = starLabel;
+            else if (k == '#') sub = "Aa  123";
+            else {
+                sub = MultiTap.charsFor(k).replace(String.valueOf(k), "");
+                if (upper) sub = sub.toUpperCase(java.util.Locale.ROOT);
+            }
+        } else if (k == '#') sub = "hold: abc";
+        float h = r.height();
+        if (sub.isEmpty()) { text(c, main, r.centerX(), r.centerY(), h * 0.5f, DARK, true); return; }
+        text(c, main, r.left + r.width() * 0.24f, r.centerY(), h * 0.5f, DARK, true);
+        text(c, sub, r.left + r.width() * 0.66f, r.centerY(), h * 0.32f, DARK, false);
+    }
+
+    private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
+        paint.setColor(color);
+        paint.setTextSize(size);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        c.drawText(s, x, y - (paint.ascent() + paint.descent()) / 2, paint);
+    }
+
+    // ---- touch ----
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        int i = e.getActionIndex();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                finishPress(true);  // fast two-thumb typing: the earlier key counts now
+                press(e.getX(i), e.getY(i), e.getPointerId(i));
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                int p = pressed < 0 ? -1 : e.findPointerIndex(pointer);
+                if (p >= 0) {
+                    RectF r = rects[pressed];
+                    float slop = 20 * dp, x = e.getX(p), y = e.getY(p);
+                    if (x < r.left - slop || x > r.right + slop || y < r.top - slop || y > r.bottom + slop)
+                        finishPress(false);
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                if (e.getPointerId(i) == pointer) finishPress(true);
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                finishPress(false);
+                return true;
+        }
+        return super.onTouchEvent(e);
+    }
+
+    private void press(float x, float y, int id) {
+        if (y < lcd.bottom) {
+            if (x >= lcd.right - modeWidth()) { listener.onMode(); return; }
+            for (int i = 0; i < choices.length; i++)
+                if (x >= edges[i] && x < edges[i + 1]) { listener.onPick(i); return; }
+            return;
+        }
+        for (int i = 0; i < rects.length; i++) {
+            RectF r = rects[i];
+            float g = 3 * dp;  // no dead gaps between keys
+            if (x < r.left - g || x > r.right + g || y < r.top - g || y > r.bottom + g) continue;
+            pressed = i; pointer = id; held = false;
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            listener.onPress(codes[i]);
+            handler.postDelayed(hold, HOLD_MS);
+            invalidate();
+            return;
+        }
+    }
+
+    private void finishPress(boolean tap) {
+        if (pressed < 0) return;
+        handler.removeCallbacks(hold);
+        char k = codes[pressed];
+        pressed = -1; pointer = -1;
+        if (tap && !held) listener.onTap(k);
+        listener.onRelease();
+        invalidate();
+    }
+
+    /** Drops the current press without typing anything. */
+    void cancelTouch() { finishPress(false); }
+}

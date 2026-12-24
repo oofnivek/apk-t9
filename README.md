@@ -1,0 +1,71 @@
+# T9 Keypad
+
+A simple Android keyboard that works like an old Nokia phone keypad, with predictive T9 (one press per letter) and classic multi-tap. English only. It works offline and asks for no permissions.
+
+Works on Android 10 (API 29) and later.
+
+## Setup
+
+1. Install `T9.apk` and open **T9 Keypad**.
+2. Tap **Enable** and turn the keyboard on. Android shows its standard warning for any third-party keyboard.
+3. Tap **Switch** and pick T9 Keypad.
+
+## Typing
+
+**T9 mode** (default): press each key once per letter. `4663` gives *good*; press `*` for *home*, *gone*... Then `0` accepts the word and adds a space. Skip apostrophes: `3668` gives *don't*.
+
+**Multi-tap mode**: press a key repeatedly to cycle its letters. A letter is accepted after 1 second, or when you press another key or ▶.
+
+Tap the mode label at the right of the green strip to switch between them; the choice is remembered. Password, email, web address and terminal fields always start in multi-tap.
+
+| Key | Tap | Hold |
+|---|---|---|
+| 2-9 | letters | digit |
+| 1 | punctuation | 1 |
+| 0 | accept word + space | 0 |
+| * | next word; symbols when no word is being typed | spell the word; more symbols |
+| # | abc / Abc / ABC (also changes the word being typed) | 123 mode on/off |
+| C | delete | keep deleting |
+| ◀ ▶ | move cursor (▶ accepts the word or letter) | keep moving |
+| ↵ | enter, or the app's action (send, search...) | |
+| 🌐 | previous keyboard | choose keyboard |
+
+You can also tap a word or character in the green strip to pick it.
+
+**New words**: when T9 doesn't know a word, press `*` (or hold it at any time) and spell it with multi-tap. It is remembered once you finish it with a space, punctuation or enter. Learned words stay on the phone, are never taken from password fields, and can be cleared in the app.
+
+Number and phone fields start in 123 mode, where `*` and `#` become `.` and `-` in number fields, or `/` and `:` in date fields; in phone fields, hold 0 for `+`.
+
+## Building
+
+```bash
+./build.sh                                   # -> T9.apk
+KEYSTORE=/path/to/debug.keystore ./build.sh
+cp T9.apk /sdcard/Download/                  # then open it from a file manager
+```
+
+Same toolchain and signing key as the sibling `apk-brightness` project; see its README for the one-time setup. Bump `versionCode` in `AndroidManifest.xml` for each release.
+
+## Layout
+
+```
+src/t9/app/
+  KeypadService.java   the input method: T9, multi-tap, case, 123 mode, editing
+  KeypadView.java      draws the keypad, handles touch / hold / repeat
+  MultiTap.java        character tables and cycling state
+  Dictionary.java      finds words by digits (binary search in words.txt)
+  MainActivity.java    setup screen, help, forget learned words
+assets/words.txt       ~124,000 words, sorted by digits then frequency
+tools/make_dict.py     regenerates words.txt
+```
+
+Java only, no lambdas (`dalvik-exchange` rejects them). Compiled against API 29, so only call APIs that exist there.
+
+## Word list
+
+`assets/words.txt` is derived from the Android Open Source Project's English keyboard dictionary (Apache License 2.0, see `assets/LICENSE-words.txt`), filtered and re-sorted. Offensive words are only offered last, on an exact match. To regenerate:
+
+```bash
+curl -fsSL 'https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/heads/main/dictionaries/en_wordlist.combined.gz?format=TEXT' | base64 -d > en.gz
+python3 tools/make_dict.py en.gz
+```
