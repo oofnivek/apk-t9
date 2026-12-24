@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
                 + "*: next word, hold to spell a new word (it is remembered). "
                 + "With no word: symbols, hold for more\n"
                 + "#: abc / Abc / ABC, hold for 123\n"
-                + "C: delete, hold to repeat\n"
+                + "⌫: delete, hold to repeat\n"
                 + "▶: accept the word or letter\n"
                 + "Hold any number key for its digit\n"
                 + "🌐: previous keyboard, hold to choose\n\n"

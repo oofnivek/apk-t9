@@ -30,7 +30,7 @@ final class KeypadView extends View {
     }
 
     private static final int HOLD_MS = 400, REPEAT_MS = 60;
-    private static final String CONTROLS = "G<>EC", PAD = "123456789*0#";
+    private static final String CONTROLS = "CE<>G", PAD = "123456789*0#";
 
     private static final int BODY = Color.rgb(27, 38, 59), KEY = Color.rgb(214, 220, 229),
             KEY_DOWN = Color.rgb(150, 165, 190), CTRL = Color.rgb(65, 82, 112),
@@ -117,21 +117,25 @@ final class KeypadView extends View {
 
     @Override protected void onMeasure(int ws, int hs) {
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        rowH = Math.min(54 * dp, screenH * 0.55f / 5.6f);
-        setMeasuredDimension(MeasureSpec.getSize(ws), Math.round(rowH * 5.6f + 4 * dp) + bottomInset);
+        rowH = Math.min(54 * dp, screenH * 0.55f / 4.7f);
+        setMeasuredDimension(MeasureSpec.getSize(ws), Math.round(rowH * 4.7f + 4 * dp) + bottomInset);
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         float gap = 3 * dp, y = 4 * dp;
         lcd.set(gap * 2, y, w - gap * 2, y + rowH * 0.7f - gap);
         y += rowH * 0.7f;
-        for (int i = 0; i < 5; i++)
-            rects[i].set(w * i / 5f + gap, y + gap, w * (i + 1) / 5f - gap, y + rowH * 0.9f - gap);
-        y += rowH * 0.9f;
+        // Right-hand column: delete, enter, both arrows sharing a cell, keyboard switch.
+        float col4 = w * 0.75f;
+        for (int i = 0; i < 5; i++) {
+            int row = i < 3 ? i : i - 1;
+            float l = i == 3 ? w * 0.875f : col4, r = i == 2 ? w * 0.875f : w;
+            rects[i].set(l + gap, y + row * rowH + gap, r - gap, y + (row + 1) * rowH - gap);
+        }
         for (int i = 0; i < 12; i++) {
             int col = i % 3, row = i / 3;
-            rects[5 + i].set(w * col / 3f + gap, y + row * rowH + gap,
-                    w * (col + 1) / 3f - gap, y + (row + 1) * rowH - gap);
+            rects[5 + i].set(w * col / 4f + gap, y + row * rowH + gap,
+                    w * (col + 1) / 4f - gap, y + (row + 1) * rowH - gap);
         }
         layoutChoices();
     }
@@ -145,8 +149,7 @@ final class KeypadView extends View {
             RectF r = rects[i];
             boolean ctrl = i < 5, down = i == pressed;
             paint.setColor(ctrl ? (down ? CTRL_DOWN : CTRL) : (down ? KEY_DOWN : KEY));
-            float radius = ctrl ? r.height() / 2 : 12 * dp;
-            c.drawRoundRect(r, radius, radius, paint);
+            c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
             if (ctrl) drawControl(c, codes[i], r); else drawPadKey(c, codes[i], r);
         }
     }
@@ -180,8 +183,15 @@ final class KeypadView extends View {
             p.moveTo(x + d, y); p.lineTo(x - d * 0.7f, y - s); p.lineTo(x - d * 0.7f, y + s); p.close();
             paint.setColor(Color.WHITE);
             c.drawPath(p, paint);
+        } else if (k == CLEAR) {
+            Path p = new Path();
+            p.moveTo(x - s * 1.6f, y); p.lineTo(x - s * 0.7f, y - s); p.lineTo(x + s * 1.4f, y - s);
+            p.lineTo(x + s * 1.4f, y + s); p.lineTo(x - s * 0.7f, y + s); p.close();
+            paint.setColor(Color.WHITE);
+            c.drawPath(p, paint);
+            text(c, "×", x + s * 0.3f, y, s * 2.2f, CTRL, true);
         } else {
-            String label = k == CLEAR ? "C" : k == ENTER ? "↵" : "🌐";
+            String label = k == ENTER ? "↵" : "🌐";
             text(c, label, x, y, r.height() * 0.5f, Color.WHITE, true);
         }
     }
@@ -192,12 +202,12 @@ final class KeypadView extends View {
             if (k == '1') sub = ".,?!";
             else if (k == '0') sub = "space";
             else if (k == '*') sub = starLabel;
-            else if (k == '#') sub = "Aa  123";
+            else if (k == '#') sub = "Aa 123";
             else {
                 sub = MultiTap.charsFor(k).replace(String.valueOf(k), "");
                 if (upper) sub = sub.toUpperCase(java.util.Locale.ROOT);
             }
-        } else if (k == '#') sub = "hold: abc";
+        } else if (k == '#') sub = "abc";
         float h = r.height();
         if (sub.isEmpty()) { text(c, main, r.centerX(), r.centerY(), h * 0.5f, DARK, true); return; }
         text(c, main, r.left + r.width() * 0.24f, r.centerY(), h * 0.5f, DARK, true);

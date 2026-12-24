@@ -10,6 +10,15 @@ Works on Android 10 (API 29) and later.
 2. Tap **Enable** and turn the keyboard on. Android shows its standard warning for any third-party keyboard.
 3. Tap **Switch** and pick T9 Keypad.
 
+## Layout of the keys
+
+```
+1  2  3  ⌫
+4  5  6  ↵
+7  8  9  ◀ ▶
+*  0  #  🌐
+```
+
 ## Typing
 
 **T9 mode** (default): press each key once per letter. `4663` gives *good*; press `*` for *home*, *gone*... Then `0` accepts the word and adds a space. Skip apostrophes: `3668` gives *don't*.
@@ -25,7 +34,7 @@ Tap the mode label at the right of the green strip to switch between them; the c
 | 0 | accept word + space | 0 |
 | * | next word; symbols when no word is being typed | spell the word; more symbols |
 | # | abc / Abc / ABC (also changes the word being typed) | 123 mode on/off |
-| C | delete | keep deleting |
+| ⌫ | delete | keep deleting |
 | ◀ ▶ | move cursor (▶ accepts the word or letter) | keep moving |
 | ↵ | enter, or the app's action (send, search...) | |
 | 🌐 | previous keyboard | choose keyboard |
