@@ -41,9 +41,13 @@ Holding the **T9 on/off** key (blue when on) switches between them; the choice i
 
 You can also tap a word or character in the strip above the keys to pick it.
 
-**New words**: when T9 doesn't know a word, press `*` (or hold it at any time) and spell it with multi-tap. It is remembered once you finish it with a space, punctuation or enter. Learned words stay on the phone, are never taken from password fields, and can be viewed, added and deleted in the app.
+**New words**: when T9 doesn't know a word, press `*` (or hold it at any time) and spell it with multi-tap. It is remembered once you finish it with a space, punctuation or enter. Learned words stay on the phone (cloud backup is off, and they are not part of this repo), are never taken from password fields, and can be viewed, added and deleted under **My learned words** in the app.
 
 Number and phone fields start in 123 mode, where `*` and `#` become `.` and `-` in number fields, or `/` and `:` in date fields; in phone fields, hold 0 for `+`.
+
+## Reporting a problem
+
+**Copy logs** at the bottom of the app copies recent events (field types, mode switches, whether a word was learned, crashes) and the phone model to the clipboard. It never includes typed text or words.
 
 ## Building
 
@@ -63,8 +67,10 @@ src/t9/app/
   KeypadView.java      draws the keypad, handles touch / hold / repeat
   MultiTap.java        character tables and cycling state
   Dictionary.java      finds words by digits (binary search in words.txt)
-  MainActivity.java    setup screen, help, learned words list
+  MainActivity.java    setup screen, help
+  LearnedWordsActivity.java  view, add and delete learned words
   LearnedWords.java    stores the learned words
+  AppLog.java          event log behind Copy logs
 assets/words.txt       ~124,000 words, sorted by digits then frequency
 tools/make_dict.py     regenerates words.txt
 ```

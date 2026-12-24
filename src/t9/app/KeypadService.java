@@ -48,6 +48,8 @@ public class KeypadService extends InputMethodService implements KeypadView.List
 
     @Override public void onCreate() {
         super.onCreate();
+        AppLog.start(getFilesDir());
+        AppLog.add("keyboard started");
         new Thread(new Runnable() { public void run() { dictionary(); }}).start();
     }
 
@@ -76,7 +78,11 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         autoCapital();
         refresh();
         colorNavigationBar();
+        if (!restarting) AppLog.add("field type=0x" + Integer.toHexString(inputType)
+                + " options=0x" + Integer.toHexString(imeOptions) + " " + modeName());
     }
+
+    private String modeName() { return digits ? "123" : predict ? "T9" : "multi-tap"; }
 
     /** Makes the system bar under the keyboard match its light or dark colours. */
     private void colorNavigationBar() {
@@ -208,6 +214,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         digits = false;
         // In password-like fields the change is only for now.
         if (!plainField()) prefs().edit().putBoolean(PREDICT, predict).apply();
+        AppLog.add("switched to " + modeName());
         refresh();
     }
 
@@ -234,6 +241,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         ic.commitText("", 1);
         dropPending();
         spelling = new StringBuilder();
+        AppLog.add("spelling started");
     }
 
     /** Call once the word and then `after` are in the editor. */
@@ -242,13 +250,25 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         String w = spelling.toString();
         spelling = null;
         InputConnection ic = getCurrentInputConnection();
+        String size = "spelled " + w.length() + " letters: ";
         if (ic == null || isPassword() || inputType == InputType.TYPE_NULL
-                || (imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0) return;
+                || (imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0) {
+            AppLog.add(size + "not learned, private field");
+            return;
+        }
         // Only learn it if it is really there: the cursor may have moved meanwhile.
         CharSequence before = ic.getTextBeforeCursor(w.length() + after.length(), 0);
-        if (before == null || !(w + after).equalsIgnoreCase(before.toString())) return;
+        if (before == null || !(w + after).equalsIgnoreCase(before.toString())) {
+            AppLog.add(size + "not learned, text not found before the cursor");
+            return;
+        }
         while (w.endsWith("'")) w = w.substring(0, w.length() - 1);
-        if (LearnedWords.valid(w) && !dictionary().contains(w, false)) learned().add(w);
+        if (!LearnedWords.valid(w)) AppLog.add(size + "not learned, not a valid word");
+        else if (dictionary().contains(w, false)) AppLog.add(size + "not learned, in built-in dictionary");
+        else {
+            learned().add(w);
+            AppLog.add(size + "learned, total " + learned().all().size());
+        }
     }
 
     private SharedPreferences prefs() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
