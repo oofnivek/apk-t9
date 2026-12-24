@@ -211,7 +211,14 @@ final class KeypadView extends View {
             c.drawPath(p, paint);
             text(c, "×", x + s * 0.3f, y, s * 2.2f, ctrl, true);
         } else if (k == ENTER) {
-            text(c, "↵", x, y, r.height() * 0.5f, ink, true);
+            // Drawn rather than typed: the font's ↵ is tiny.
+            float mid = y + s * 0.4f, t = s * 0.17f, neck = x - s * 0.6f, right = x + s * 1.4f;
+            Path p = new Path();
+            p.moveTo(x - s * 1.6f, mid); p.lineTo(neck, mid - s * 0.8f); p.lineTo(neck, mid - t);
+            p.lineTo(right - 2 * t, mid - t); p.lineTo(right - 2 * t, y - s); p.lineTo(right, y - s);
+            p.lineTo(right, mid + t); p.lineTo(neck, mid + t); p.lineTo(neck, mid + s * 0.8f); p.close();
+            paint.setColor(ink);
+            c.drawPath(p, paint);
         } else {
             text(c, t9 ? "T9 on" : "T9 off", x, y - r.height() * 0.12f, r.height() * 0.34f, t9 ? Color.WHITE : ink, true);
             text(c, "hold", x, y + r.height() * 0.24f, r.height() * 0.24f, t9 ? Color.WHITE : subInk, false);
