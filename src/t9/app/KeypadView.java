@@ -16,7 +16,7 @@ import android.view.WindowInsets;
 
 /** Draws the keypad and turns touches into key events. Knows nothing about text. */
 final class KeypadView extends View {
-    static final char LEFT = '<', RIGHT = '>', CLEAR = 'C', ENTER = 'E', SWITCH = 'G';
+    static final char LEFT = '<', RIGHT = '>', CLEAR = 'C', ENTER = 'E', T9 = 'T';
 
     interface Listener {
         void onPress(char key);
@@ -25,12 +25,10 @@ final class KeypadView extends View {
         /** Always follows onPress, after any onTap/onHold. */
         void onRelease();
         void onPick(int index);
-        /** The mode label in the corner of the display was tapped. */
-        void onMode();
     }
 
     private static final int HOLD_MS = 400, REPEAT_MS = 60;
-    private static final String CONTROLS = "CE<>G", PAD = "123456789*0#";
+    private static final String CONTROLS = "CE<>T", PAD = "123456789*0#";
 
     private static final int BODY = Color.rgb(27, 38, 59), KEY = Color.rgb(214, 220, 229),
             KEY_DOWN = Color.rgb(150, 165, 190), CTRL = Color.rgb(65, 82, 112),
@@ -51,7 +49,7 @@ final class KeypadView extends View {
     private String[] choices = {};  // characters or words in the display
     private float[] edges = {0};    // choice i spans edges[i]..edges[i + 1]
     private int selected;
-    private boolean upper, digits;
+    private boolean t9, upper, digits;
     private String starKey = "*", hashKey = "#";
 
     private int pressed = -1, pointer = -1;
@@ -75,9 +73,9 @@ final class KeypadView extends View {
     }
 
     /** choices are shown in the display; selected is the highlighted one, or -1 for a plain message. */
-    void show(String mode, boolean upper, boolean digits, String starKey, String hashKey,
+    void show(String mode, boolean t9, boolean upper, boolean digits, String starKey, String hashKey,
               String starLabel, String[] choices, int selected) {
-        this.mode = mode; this.upper = upper; this.digits = digits;
+        this.mode = mode; this.t9 = t9; this.upper = upper; this.digits = digits;
         this.starKey = starKey; this.hashKey = hashKey;
         this.starLabel = starLabel; this.choices = choices; this.selected = selected;
         layoutChoices();
@@ -125,7 +123,7 @@ final class KeypadView extends View {
         float gap = 3 * dp, y = 4 * dp;
         lcd.set(gap * 2, y, w - gap * 2, y + rowH * 0.7f - gap);
         y += rowH * 0.7f;
-        // Right-hand column: delete, enter, both arrows sharing a cell, keyboard switch.
+        // Right-hand column: delete, enter, both arrows sharing a cell, T9 on/off.
         float col4 = w * 0.75f;
         for (int i = 0; i < 5; i++) {
             int row = i < 3 ? i : i - 1;
@@ -148,7 +146,8 @@ final class KeypadView extends View {
         for (int i = 0; i < codes.length; i++) {
             RectF r = rects[i];
             boolean ctrl = i < 5, down = i == pressed;
-            paint.setColor(ctrl ? (down ? CTRL_DOWN : CTRL) : (down ? KEY_DOWN : KEY));
+            boolean lit = codes[i] == T9 && t9 && !down;  // green while T9 is on
+            paint.setColor(lit ? LCD : ctrl ? (down ? CTRL_DOWN : CTRL) : (down ? KEY_DOWN : KEY));
             c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
             if (ctrl) drawControl(c, codes[i], r); else drawPadKey(c, codes[i], r);
         }
@@ -173,7 +172,7 @@ final class KeypadView extends View {
         c.restore();
     }
 
-    private float modeWidth() { return 64 * dp; }
+    private float modeWidth() { return 48 * dp; }
 
     private void drawControl(Canvas c, char k, RectF r) {
         float s = r.height() * 0.24f, x = r.centerX(), y = r.centerY();
@@ -190,9 +189,10 @@ final class KeypadView extends View {
             paint.setColor(Color.WHITE);
             c.drawPath(p, paint);
             text(c, "×", x + s * 0.3f, y, s * 2.2f, CTRL, true);
+        } else if (k == ENTER) {
+            text(c, "↵", x, y, r.height() * 0.5f, Color.WHITE, true);
         } else {
-            String label = k == ENTER ? "↵" : "🌐";
-            text(c, label, x, y, r.height() * 0.5f, Color.WHITE, true);
+            text(c, t9 ? "T9 on" : "T9 off", x, y, r.height() * 0.36f, t9 ? INK : Color.WHITE, true);
         }
     }
 
@@ -254,7 +254,7 @@ final class KeypadView extends View {
 
     private void press(float x, float y, int id) {
         if (y < lcd.bottom) {
-            if (x >= lcd.right - modeWidth()) { listener.onMode(); return; }
+            if (x >= lcd.right - modeWidth()) return;  // just an indicator
             for (int i = 0; i < choices.length; i++)
                 if (x >= edges[i] && x < edges[i + 1]) { listener.onPick(i); return; }
             return;

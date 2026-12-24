@@ -16,7 +16,7 @@ Works on Android 10 (API 29) and later.
 1  2  3  ⌫
 4  5  6  ↵
 7  8  9  ◀ ▶
-*  0  #  🌐
+*  0  #  T9 on/off
 ```
 
 ## Typing
@@ -25,7 +25,7 @@ Works on Android 10 (API 29) and later.
 
 **Multi-tap mode**: press a key repeatedly to cycle its letters. A letter is accepted after 1 second, or when you press another key or ▶.
 
-Tap the mode label at the right of the green strip to switch between them; the choice is remembered. Password, email, web address and terminal fields always start in multi-tap.
+The **T9 on/off** key (green when on) switches between them; the choice is remembered. Password, email, web address and terminal fields always start in multi-tap.
 
 | Key | Tap | Hold |
 |---|---|---|
@@ -37,7 +37,7 @@ Tap the mode label at the right of the green strip to switch between them; the c
 | ⌫ | delete | keep deleting |
 | ◀ ▶ | move cursor (▶ accepts the word or letter) | keep moving |
 | ↵ | enter, or the app's action (send, search...) | |
-| 🌐 | previous keyboard | choose keyboard |
+| T9 on/off | switch between T9 and multi-tap | choose another keyboard |
 
 You can also tap a word or character in the green strip to pick it.
 

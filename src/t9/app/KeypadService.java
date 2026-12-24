@@ -146,9 +146,8 @@ public class KeypadService extends InputMethodService implements KeypadView.List
                 finishSpelling("");
                 if (!sendDefaultEditorAction(true)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
                 break;
-            case KeypadView.SWITCH:
-                commitPending();
-                if (!switchToPreviousInputMethod()) showPicker();
+            case KeypadView.T9:
+                toggleT9();
                 break;
             case '#':
                 if (digits) { type(hashKey()); break; }
@@ -183,7 +182,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         if (key == '#') { commitPending(); digits = !digits; }
-        else if (key == KeypadView.SWITCH) { commitPending(); showPicker(); }
+        else if (key == KeypadView.T9) { commitPending(); showPicker(); }
         else if (key == '*' && !word.isEmpty()) startSpelling(ic);
         else if (key == '*' && !digits) { commitPending(); cycle(ic, key, MultiTap.MORE_SYMBOLS); }
         else if (key == '0' && digits) type(isClass(InputType.TYPE_CLASS_PHONE) ? "+" : numericField() ? "0" : " ");
@@ -202,15 +201,13 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         refresh();
     }
 
-    @Override public void onMode() {
+    private void toggleT9() {
         commitPending();
+        predict = !t9On();  // from 123 mode or spelling, this goes back to T9
         spelling = null;
-        if (digits) digits = false;
-        else {
-            predict = !predict;
-            // In password-like fields the change is only for now.
-            if (!plainField()) prefs().edit().putBoolean(PREDICT, predict).apply();
-        }
+        digits = false;
+        // In password-like fields the change is only for now.
+        if (!plainField()) prefs().edit().putBoolean(PREDICT, predict).apply();
         refresh();
     }
 
@@ -276,6 +273,8 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         ic.setComposingText(pendingText(), 1);
         ic.endBatchEdit();
     }
+
+    private boolean t9On() { return predict && !digits && spelling == null; }
 
     private boolean pending() { return tap.active() || !word.isEmpty(); }
 
@@ -378,7 +377,6 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         if (view == null) return;
         String mode = letterCase == CAPS ? "ABC" : letterCase == ONCE ? "Abc" : "abc";
         if (digits) mode = "123";
-        else if (predict && spelling == null) mode = "T9 " + mode;
 
         String[] shown = {};
         int selected = -1;
@@ -394,6 +392,6 @@ public class KeypadService extends InputMethodService implements KeypadView.List
             selected = tap.index;
         } else if (spelling != null) shown = new String[] {"spell: " + spelling};
         String star = word.isEmpty() ? "sym" : match.exact ? "next" : "spell";
-        view.show(mode, letterCase != LOWER, digits, starKey(), hashKey(), star, shown, selected);
+        view.show(mode, t9On(), letterCase != LOWER, digits, starKey(), hashKey(), star, shown, selected);
     }
 }
