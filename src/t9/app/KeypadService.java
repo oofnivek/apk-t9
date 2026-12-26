@@ -13,13 +13,14 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 /**
- * Nokia-style input. T9 mode: one press per letter, * steps through the matching words.
+ * Nokia-style input on a numpad layout. T9 mode: one press per letter, + steps through the matching words.
  * Multi-tap mode: press 2 three times for "c".
  */
 public class KeypadService extends InputMethodService implements KeypadView.Listener {
@@ -27,11 +28,15 @@ public class KeypadService extends InputMethodService implements KeypadView.List
     private static final int NEXT_LETTER_MS = 1000;
     static final String PREFS = "t9", PREDICT = "predict";
 
+    /** Numpad setting: letters where a phone has them (abc on 8), by printed digit (abc on 2), or off. */
+    static final String NUMPAD = "numpad";
+    static final int NUMPAD_PHONE = 0, NUMPAD_PRINTED = 1, NUMPAD_OFF = 2;
+
     private final MultiTap tap = new MultiTap();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private KeypadView view;
     private int letterCase = LOWER;
-    private boolean manualCase;    // chosen with #, so auto-capitals must not undo it
+    private boolean manualCase;    // chosen with *, so auto-capitals must not undo it
     private boolean pendingUpper;
     private boolean digits;
     private int inputType, imeOptions;
@@ -41,6 +46,10 @@ public class KeypadService extends InputMethodService implements KeypadView.List
     private Dictionary.Match match;
     private int choice;
     private StringBuilder spelling;  // non-null while spelling a word T9 doesn't know
+
+    private char padKey;           // numpad key being held down, or 0
+    private boolean padHeld, padLogged;
+    private final Set<Integer> consumed = new HashSet<Integer>();  // key codes whose release is ours too
 
     private final Runnable timeout = new Runnable() { public void run() { commitPending(); refresh(); }};
 
@@ -63,9 +72,21 @@ public class KeypadService extends InputMethodService implements KeypadView.List
 
     @Override public boolean onEvaluateFullscreenMode() { return false; }
 
-    @Override public void onStartInputView(EditorInfo info, boolean restarting) {
-        super.onStartInputView(info, restarting);
+    // With a physical keyboard attached Android hides the keypad, but T9 needs the word strip.
+    @Override public boolean onEvaluateInputViewShown() {
+        return super.onEvaluateInputViewShown() || numpad() != NUMPAD_OFF;
+    }
+
+    @Override public boolean onShowInputRequested(int flags, boolean configChange) {
+        return super.onShowInputRequested(flags, configChange) || numpad() != NUMPAD_OFF;
+    }
+
+    /** Not in onStartInputView: a numpad can type while the keypad is hidden. */
+    @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        super.onStartInput(info, restarting);
         dropPending();
+        padKey = 0;
+        if (!restarting) padLogged = false;
         boolean wasNumeric = numericField();
         inputType = info.inputType;
         imeOptions = info.imeOptions;
@@ -76,6 +97,17 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         if (!restarting) letterCase = LOWER;
         manualCase = false;
         autoCapital();
+        refresh();
+    }
+
+    @Override public void onFinishInput() {
+        super.onFinishInput();  // keeps the pending letter in the editor
+        dropPending();
+        padKey = 0;
+    }
+
+    @Override public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
         refresh();
         colorNavigationBar();
         if (!restarting) AppLog.add("field type=0x" + Integer.toHexString(inputType)
@@ -125,11 +157,14 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         if (tap.active()) handler.postDelayed(timeout, NEXT_LETTER_MS);
     }
 
-    @Override public void onTap(char key) {
+    // What a key does once tapPad/holdPad have worked out its job. Letter keys are named as on a phone (2 = abc).
+    private static final char DELETE = 'D', ACCEPT = 'A', CASE = '#', NEXT = '*';
+
+    private void onTap(char key) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         switch (key) {
-            case KeypadView.CLEAR:
+            case DELETE:
                 if (word.length() > 1) lookUp(ic, word.substring(0, word.length() - 1));
                 else if (pending()) { ic.commitText("", 1); dropPending(); }
                 else {
@@ -140,12 +175,9 @@ public class KeypadService extends InputMethodService implements KeypadView.List
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
                 }
                 break;
-            case KeypadView.LEFT:
-            case KeypadView.RIGHT:
-                boolean wasPending = pending();
-                commitPending();
-                // On the old phones, right just accepts the letter so you can use the same key again.
-                if (!(wasPending && key == KeypadView.RIGHT)) moveCursor(ic, key == KeypadView.LEFT);
+            case ACCEPT:
+                // As on the old phones: accepts the letter so you can use the same key again.
+                if (pending()) commitPending(); else moveRight(ic);
                 break;
             case KeypadView.ENTER:
                 commitPending();
@@ -154,17 +186,16 @@ public class KeypadService extends InputMethodService implements KeypadView.List
                 break;
             case KeypadView.T9:
                 break;  // hold only: it is too easy to hit by accident
-            case '#':
-                if (digits) { type(hashKey()); break; }
+            case CASE:
                 if (word.isEmpty()) commitPending();
                 letterCase = (letterCase + 1) % 3;
                 manualCase = true;
                 if (!word.isEmpty()) ic.setComposingText(pendingText(), 1);  // re-case the word
                 break;
             default:
-                if (digits) type(key == '*' ? starKey() : String.valueOf(key));
+                if (digits) type(String.valueOf(key));
                 else if (key == '0') type(" ");
-                else if (key == '*' && !word.isEmpty()) {
+                else if (key == NEXT && !word.isEmpty()) {
                     if (!match.exact) startSpelling(ic);
                     else {
                         choice = (choice + 1) % choices().size();
@@ -178,22 +209,21 @@ public class KeypadService extends InputMethodService implements KeypadView.List
                     lookUp(ic, word + key);
                     ic.endBatchEdit();
                 }
-                else cycle(ic, key, MultiTap.charsFor(key));
+                else cycle(ic, key, MultiTap.charsFor(key, phoneLetters()));
         }
         refresh();
     }
 
-    @Override public void onHold(char key) {
+    private void onHold(char key) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
-        if (key == '#') { commitPending(); digits = !digits; }
+        if (key == CASE) { commitPending(); digits = !digits; }
         else if (key == KeypadView.T9) toggleT9();
         else if (key == KeypadView.ENTER) { commitPending(); showPicker(); }
-        else if (key == '*' && !word.isEmpty()) startSpelling(ic);
-        else if (key == '*' && !digits) { commitPending(); cycle(ic, key, MultiTap.MORE_SYMBOLS); }
+        else if (key == NEXT && !word.isEmpty()) startSpelling(ic);
+        else if (key == NEXT) { commitPending(); cycle(ic, key, MultiTap.MORE_SYMBOLS); }
         else if (key == '0' && digits) type(isClass(InputType.TYPE_CLASS_PHONE) ? "+" : numericField() ? "0" : " ");
-        else if (key >= '0' && key <= '9') type(String.valueOf(key));
-        else { onTap(key); return; }
+        else type(String.valueOf(key));
         refresh();
     }
 
@@ -206,6 +236,102 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         commitPending();
         refresh();
     }
+
+    // ---- numpad, physical and on screen ----
+
+    private int numpad() { return prefs().getInt(NUMPAD, NUMPAD_PHONE); }
+
+    /** The character printed on a numpad key ('E' for enter), whatever NumLock says; 0 for other keys. */
+    private static char padChar(int code) {
+        if (code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9)
+            return (char) ('0' + code - KeyEvent.KEYCODE_NUMPAD_0);
+        switch (code) {
+            case KeyEvent.KEYCODE_NUMPAD_ADD: return '+';
+            case KeyEvent.KEYCODE_NUMPAD_SUBTRACT: return '-';
+            case KeyEvent.KEYCODE_NUMPAD_MULTIPLY: return '*';
+            case KeyEvent.KEYCODE_NUMPAD_DIVIDE: return '/';
+            case KeyEvent.KEYCODE_NUMPAD_DOT: return '.';
+            case KeyEvent.KEYCODE_NUMPAD_ENTER: return KeypadView.ENTER;
+            default: return 0;
+        }
+    }
+
+    @Override public boolean onKeyDown(int code, KeyEvent e) {
+        InputConnection ic = getCurrentInputConnection();
+        boolean shortcut = e.isCtrlPressed() || e.isAltPressed() || e.isMetaPressed();
+        // TYPE_NULL is a terminal if the keypad is open, otherwise probably not a text field at all.
+        boolean typing = ic != null && getCurrentInputStarted()
+                && (inputType != InputType.TYPE_NULL || isInputViewShown());
+        char c = padChar(code);
+        if (c != 0 && typing && !shortcut && numpad() != NUMPAD_OFF) {
+            consumed.add(code);
+            if (e.getRepeatCount() == 0) {
+                finishPad();  // fast typing: the earlier key counts now
+                if (!padLogged) {
+                    padLogged = true;
+                    AppLog.add("numpad used, layout=" + numpad() + " numlock=" + e.isNumLockOn()
+                            + " keypad shown=" + isInputViewShown());
+                }
+                padKey = c;
+                padHeld = false;
+                onPress(c);
+            } else if (padKey == c) {
+                holdPad(c, !padHeld);
+                padHeld = true;
+            }
+            return true;
+        }
+        if (pending() && !e.isSystem() && !KeyEvent.isModifierKey(code)) {
+            if (code == KeyEvent.KEYCODE_DEL && !shortcut) {
+                consumed.add(code);
+                onTap(DELETE);
+                return true;
+            }
+            commitPending();  // any other key goes to the app, after the word
+            refresh();
+        }
+        return super.onKeyDown(code, e);
+    }
+
+    @Override public boolean onKeyUp(int code, KeyEvent e) {
+        if (!consumed.remove(code)) return super.onKeyUp(code, e);
+        if (padKey != 0 && padKey == padChar(code)) finishPad();
+        return true;
+    }
+
+    private void finishPad() {
+        if (padKey == 0) return;
+        char c = padKey;
+        padKey = 0;
+        if (!padHeld) tapPad(c);
+        onRelease();
+    }
+
+    /** Letters go by the chosen layout; digits are always the ones printed on the keys. */
+    @Override public void tapPad(char c) {
+        if (c == KeypadView.ENTER || c == KeypadView.T9) onTap(c);
+        else if (c >= '0' && c <= '9') {
+            char key = digits ? c : MultiTap.swapRows(c, phoneLetters());
+            if (digits || key != '1') onTap(key);  // punctuation is on the dot key instead; hold for the digit
+        }
+        else if (digits) { type(c == '/' ? slashKey() : c == '*' ? starKey() : String.valueOf(c)); refresh(); }
+        else onTap(c == '+' ? NEXT : c == '-' ? DELETE : c == '*' ? CASE : '1');  // . and / are punctuation
+    }
+
+    /** Called for every key repeat; first is true once per press. */
+    @Override public void holdPad(char c, boolean first) {
+        if (c == '-') onTap(DELETE);
+        else if (c == '.' && !digits) onTap(ACCEPT);
+        else if (!first) return;
+        else if (c == '*') onHold(CASE);
+        else if (c == '/') onHold(KeypadView.T9);
+        else if (c == '+' && !digits) onHold(NEXT);
+        else if (c == '+' || c == '.') tapPad(c);
+        else onHold(c);
+    }
+
+    /** Whether abc is in the top row as on a phone, for the on-screen keys too. */
+    private boolean phoneLetters() { return numpad() != NUMPAD_PRINTED; }
 
     private void toggleT9() {
         commitPending();
@@ -333,15 +459,15 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         finishSpelling(s);
     }
 
-    private void moveCursor(InputConnection ic, boolean left) {
+    private void moveRight(InputConnection ic) {
         // At the end of a text box an arrow key would jump to another control. Terminals
         // (TYPE_NULL) have no readable text, so they always get the key.
         if (inputType != InputType.TYPE_NULL) {
             CharSequence sel = ic.getSelectedText(0);
-            CharSequence next = left ? ic.getTextBeforeCursor(1, 0) : ic.getTextAfterCursor(1, 0);
+            CharSequence next = ic.getTextAfterCursor(1, 0);
             if ((sel == null || sel.length() == 0) && next != null && next.length() == 0) return;
         }
-        sendDownUpKeyEvents(left ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT);
     }
 
     private void autoCapital() {
@@ -375,15 +501,10 @@ public class KeypadService extends InputMethodService implements KeypadView.List
                 || v == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS);
     }
 
-    private String starKey() {
-        if (!digits) return "*";
-        return isClass(InputType.TYPE_CLASS_NUMBER) ? "." : isClass(InputType.TYPE_CLASS_DATETIME) ? "/" : "*";
-    }
+    // In 123 mode, two keys type something more useful in phone and date fields.
+    private String slashKey() { return isClass(InputType.TYPE_CLASS_PHONE) ? "#" : "/"; }
 
-    private String hashKey() {
-        if (!digits) return "#";
-        return isClass(InputType.TYPE_CLASS_NUMBER) ? "-" : isClass(InputType.TYPE_CLASS_DATETIME) ? ":" : "#";
-    }
+    private String starKey() { return isClass(InputType.TYPE_CLASS_DATETIME) ? ":" : "*"; }
 
     private void showPicker() {
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker();
@@ -398,7 +519,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
         int selected = -1;
         if (!word.isEmpty()) {
             if (match.exact) { shown = choices().toArray(shown); selected = Math.min(choice, shown.length - 1); }
-            else shown = new String[] {match.unknown ? "? press * to spell" : pendingText() + "…"};
+            else shown = new String[] {match.unknown ? "? press + to spell" : pendingText() + "…"};
         } else if (tap.active()) {
             shown = new String[tap.chars.length()];
             for (int i = 0; i < shown.length; i++) {
@@ -407,7 +528,7 @@ public class KeypadService extends InputMethodService implements KeypadView.List
             }
             selected = tap.index;
         } else if (spelling != null) shown = new String[] {"spell: " + spelling};
-        String star = word.isEmpty() ? "sym" : match.exact ? "next" : "spell";
-        view.show(mode, t9On(), letterCase != LOWER, digits, starKey(), hashKey(), star, shown, selected);
+        String plus = word.isEmpty() ? "sym" : match.exact ? "next" : "spell";
+        view.show(mode, t9On(), letterCase != LOWER, digits, phoneLetters(), slashKey(), starKey(), plus, shown, selected);
     }
 }

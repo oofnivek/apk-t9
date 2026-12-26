@@ -17,19 +17,30 @@ import android.view.WindowInsets;
 
 /** Draws the keypad and turns touches into key events. Knows nothing about text. */
 final class KeypadView extends View {
-    static final char LEFT = '<', RIGHT = '>', CLEAR = 'C', ENTER = 'E', T9 = 'T';
+    static final char ENTER = 'E', T9 = 'T';
 
     interface Listener {
         void onPress(char key);
-        void onTap(char key);
-        void onHold(char key);
-        /** Always follows onPress, after any onTap/onHold. */
+        /** Keys are named by what is marked on them. */
+        void tapPad(char key);
+        /** Repeats for - and . while held; first is true once per press. */
+        void holdPad(char key, boolean first);
+        /** Always follows onPress, after any tapPad/holdPad. */
         void onRelease();
         void onPick(int index);
     }
 
     private static final int HOLD_MS = 400, REPEAT_MS = 60;
-    private static final String CONTROLS = "CE<>T", PAD = "123456789*0#";
+    private static final float ROWS = 5.7f;  // the display is 0.7 of a row
+    private static final String KEYS = "T/*-789+456123E0.";
+    /** Column, row, columns wide and rows high of each key: the shape of a real numpad. */
+    private static final int[][] CELLS = {
+        {0, 0, 1, 1}, {1, 0, 1, 1}, {2, 0, 1, 1}, {3, 0, 1, 1},
+        {0, 1, 1, 1}, {1, 1, 1, 1}, {2, 1, 1, 1}, {3, 1, 1, 2},
+        {0, 2, 1, 1}, {1, 2, 1, 1}, {2, 2, 1, 1},
+        {0, 3, 1, 1}, {1, 3, 1, 1}, {2, 3, 1, 1}, {3, 3, 1, 2},
+        {0, 4, 2, 1}, {2, 4, 1, 1},
+    };
 
     // Colours in the style of Samsung Keyboard's light and dark themes.
     private boolean dark;
@@ -39,18 +50,18 @@ final class KeypadView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final float dp;
-    private final char[] codes = (CONTROLS + PAD).toCharArray();
+    private final char[] codes = KEYS.toCharArray();
     private final RectF[] rects = new RectF[codes.length];
     private final RectF lcd = new RectF();
     private float rowH;
     private int bottomInset;
 
-    private String mode = "", starLabel = "";
+    private String mode = "", plusLabel = "";
     private String[] choices = {};  // characters or words in the display
     private float[] edges = {0};    // choice i spans edges[i]..edges[i + 1]
     private int selected;
-    private boolean t9, upper, digits;
-    private String starKey = "*", hashKey = "#";
+    private boolean t9, upper, digits, phoneLetters;
+    private String slashKey = "/", starKey = "*";  // what they type in 123 mode
 
     private int pressed = -1, pointer = -1;
     private boolean held;
@@ -58,11 +69,11 @@ final class KeypadView extends View {
     private final Runnable hold = new Runnable() { public void run() {
         if (pressed < 0) return;
         char k = codes[pressed];
-        boolean repeats = k == CLEAR || k == LEFT || k == RIGHT;
-        if (!held) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        boolean first = !held;
+        if (first) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         held = true;
-        if (repeats) { listener.onTap(k); handler.postDelayed(this, REPEAT_MS); }
-        else listener.onHold(k);
+        listener.holdPad(k, first);
+        if (k == '-' || k == '.') handler.postDelayed(this, REPEAT_MS);
     }};
 
     KeypadView(Context c, Listener l) {
@@ -96,11 +107,12 @@ final class KeypadView extends View {
     int background() { return body; }
 
     /** choices are shown in the display; selected is the highlighted one, or -1 for a plain message. */
-    void show(String mode, boolean t9, boolean upper, boolean digits, String starKey, String hashKey,
-              String starLabel, String[] choices, int selected) {
+    void show(String mode, boolean t9, boolean upper, boolean digits, boolean phoneLetters, String slashKey, String starKey,
+              String plusLabel, String[] choices, int selected) {
         this.mode = mode; this.t9 = t9; this.upper = upper; this.digits = digits;
-        this.starKey = starKey; this.hashKey = hashKey;
-        this.starLabel = starLabel; this.choices = choices; this.selected = selected;
+        this.phoneLetters = phoneLetters;
+        this.slashKey = slashKey; this.starKey = starKey;
+        this.plusLabel = plusLabel; this.choices = choices; this.selected = selected;
         layoutChoices();
         invalidate();
     }
@@ -138,25 +150,18 @@ final class KeypadView extends View {
 
     @Override protected void onMeasure(int ws, int hs) {
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        rowH = Math.min(54 * dp, screenH * 0.55f / 4.7f);
-        setMeasuredDimension(MeasureSpec.getSize(ws), Math.round(rowH * 4.7f + 4 * dp) + bottomInset);
+        rowH = Math.min(50 * dp, screenH * 0.55f / ROWS);
+        setMeasuredDimension(MeasureSpec.getSize(ws), Math.round(rowH * ROWS + 4 * dp) + bottomInset);
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         float gap = 3 * dp, y = 4 * dp;
         lcd.set(gap * 2, y, w - gap * 2, y + rowH * 0.7f - gap);
         y += rowH * 0.7f;
-        // Right-hand column: delete, enter, both arrows sharing a cell, T9 on/off.
-        float col4 = w * 0.75f;
-        for (int i = 0; i < 5; i++) {
-            int row = i < 3 ? i : i - 1;
-            float l = i == 3 ? w * 0.875f : col4, r = i == 2 ? w * 0.875f : w;
-            rects[i].set(l + gap, y + row * rowH + gap, r - gap, y + (row + 1) * rowH - gap);
-        }
-        for (int i = 0; i < 12; i++) {
-            int col = i % 3, row = i / 3;
-            rects[5 + i].set(w * col / 4f + gap, y + row * rowH + gap,
-                    w * (col + 1) / 4f - gap, y + (row + 1) * rowH - gap);
+        for (int i = 0; i < rects.length; i++) {
+            int[] k = CELLS[i];
+            rects[i].set(w * k[0] / 4f + gap, y + k[1] * rowH + gap,
+                    w * (k[0] + k[2]) / 4f - gap, y + (k[1] + k[3]) * rowH - gap);
         }
         layoutChoices();
     }
@@ -168,11 +173,11 @@ final class KeypadView extends View {
         drawLcd(c);
         for (int i = 0; i < codes.length; i++) {
             RectF r = rects[i];
-            boolean control = i < 5, down = i == pressed;
+            boolean control = "T/*-+E".indexOf(codes[i]) >= 0, down = i == pressed;
             boolean lit = codes[i] == T9 && t9 && !down;  // highlighted while T9 is on
             paint.setColor(lit ? accent : control ? (down ? ctrlDown : ctrl) : (down ? keyDown : key));
             c.drawRoundRect(r, 10 * dp, 10 * dp, paint);
-            if (control) drawControl(c, codes[i], r); else drawPadKey(c, codes[i], r);
+            drawKey(c, codes[i], r);
         }
     }
 
@@ -195,52 +200,62 @@ final class KeypadView extends View {
 
     private float modeWidth() { return 48 * dp; }
 
-    private void drawControl(Canvas c, char k, RectF r) {
-        float s = r.height() * 0.24f, x = r.centerX(), y = r.centerY();
-        if (k == LEFT || k == RIGHT) {
-            float d = k == LEFT ? -s : s;
-            Path p = new Path();
-            p.moveTo(x + d, y); p.lineTo(x - d * 0.7f, y - s); p.lineTo(x - d * 0.7f, y + s); p.close();
-            paint.setColor(ink);
-            c.drawPath(p, paint);
-        } else if (k == CLEAR) {
-            Path p = new Path();
-            p.moveTo(x - s * 1.6f, y); p.lineTo(x - s * 0.7f, y - s); p.lineTo(x + s * 1.4f, y - s);
-            p.lineTo(x + s * 1.4f, y + s); p.lineTo(x - s * 0.7f, y + s); p.close();
-            paint.setColor(ink);
-            c.drawPath(p, paint);
-            text(c, "×", x + s * 0.3f, y, s * 2.2f, ctrl, true);
-        } else if (k == ENTER) {
-            // Drawn rather than typed: the font's ↵ is tiny.
-            float mid = y + s * 0.4f, t = s * 0.17f, neck = x - s * 0.6f, right = x + s * 1.4f;
-            Path p = new Path();
-            p.moveTo(x - s * 1.6f, mid); p.lineTo(neck, mid - s * 0.8f); p.lineTo(neck, mid - t);
-            p.lineTo(right - 2 * t, mid - t); p.lineTo(right - 2 * t, y - s); p.lineTo(right, y - s);
-            p.lineTo(right, mid + t); p.lineTo(neck, mid + t); p.lineTo(neck, mid + s * 0.8f); p.close();
-            paint.setColor(ink);
-            c.drawPath(p, paint);
+    private void drawKey(Canvas c, char k, RectF r) {
+        float h = rowH - 6 * dp, x = r.centerX(), y = r.centerY();  // h: tall keys use normal text sizes
+        if (k == T9) {
+            text(c, t9 ? "T9 on" : "T9 off", x, y - h * 0.12f, h * 0.34f, t9 ? Color.WHITE : ink, true);
+            text(c, "hold", x, y + h * 0.24f, h * 0.24f, t9 ? Color.WHITE : subInk, false);
+        } else if (k == ENTER) drawEnter(c, x, y, h * 0.24f);
+        else if (k == '-') {
+            text(c, "-", r.left + r.width() * 0.24f, y, h * 0.46f, ink, false);
+            float dx = r.left + r.width() * 0.66f;
+            drawDelete(c, dx, digits ? y - h * 0.14f : y, h * (digits ? 0.17f : 0.24f));
+            if (digits) text(c, "hold", dx, y + h * 0.24f, h * 0.24f, subInk, false);
         } else {
-            text(c, t9 ? "T9 on" : "T9 off", x, y - r.height() * 0.12f, r.height() * 0.34f, t9 ? Color.WHITE : ink, true);
-            text(c, "hold", x, y + r.height() * 0.24f, r.height() * 0.24f, t9 ? Color.WHITE : subInk, false);
+            String main = digits && k == '/' ? slashKey : digits && k == '*' ? starKey : String.valueOf(k);
+            String sub = label(k);
+            if (sub.isEmpty()) text(c, main, x, y, h * 0.46f, ink, false);
+            else if (k == '+') {
+                text(c, main, x, y - h * 0.24f, h * 0.46f, ink, false);
+                text(c, sub, x, y + h * 0.24f, h * 0.32f, subInk, false);
+            } else {
+                text(c, main, r.left + r.width() * 0.24f, y, h * 0.46f, ink, false);
+                text(c, sub, r.left + r.width() * 0.66f, y, h * 0.32f, subInk, false);
+            }
         }
     }
 
-    private void drawPadKey(Canvas c, char k, RectF r) {
-        String main = k == '*' ? starKey : k == '#' ? hashKey : String.valueOf(k), sub = "";
-        if (!digits) {
-            if (k == '1') sub = ".,?!";
-            else if (k == '0') sub = "space";
-            else if (k == '*') sub = starLabel;
-            else if (k == '#') sub = "Aa 123";
-            else {
-                sub = MultiTap.charsFor(k).replace(String.valueOf(k), "");
-                if (upper) sub = sub.toUpperCase(java.util.Locale.ROOT);
-            }
-        } else if (k == '#') sub = "abc";
-        float h = r.height();
-        if (sub.isEmpty()) { text(c, main, r.centerX(), r.centerY(), h * 0.46f, ink, false); return; }
-        text(c, main, r.left + r.width() * 0.24f, r.centerY(), h * 0.46f, ink, false);
-        text(c, sub, r.left + r.width() * 0.66f, r.centerY(), h * 0.32f, subInk, false);
+    /** The small text on a key: what it does besides typing its own character. */
+    private String label(char k) {
+        if (digits) return k == '*' ? "abc" : "";
+        if (k == '/' || k == '.') return ",?!";
+        if (k == '*') return "Aa 123";
+        if (k == '+') return plusLabel;
+        if (k == '0') return "space";
+        char letter = MultiTap.swapRows(k, phoneLetters);
+        if (letter == '1') return "";
+        String s = MultiTap.lettersFor(letter);
+        return upper ? s.toUpperCase(java.util.Locale.ROOT) : s;
+    }
+
+    private void drawDelete(Canvas c, float x, float y, float s) {
+        Path p = new Path();
+        p.moveTo(x - s * 1.6f, y); p.lineTo(x - s * 0.7f, y - s); p.lineTo(x + s * 1.4f, y - s);
+        p.lineTo(x + s * 1.4f, y + s); p.lineTo(x - s * 0.7f, y + s); p.close();
+        paint.setColor(ink);
+        c.drawPath(p, paint);
+        text(c, "×", x + s * 0.3f, y, s * 2.2f, ctrl, true);
+    }
+
+    /** Drawn rather than typed: the font's ↵ is tiny. */
+    private void drawEnter(Canvas c, float x, float y, float s) {
+        float mid = y + s * 0.4f, t = s * 0.17f, neck = x - s * 0.6f, right = x + s * 1.4f;
+        Path p = new Path();
+        p.moveTo(x - s * 1.6f, mid); p.lineTo(neck, mid - s * 0.8f); p.lineTo(neck, mid - t);
+        p.lineTo(right - 2 * t, mid - t); p.lineTo(right - 2 * t, y - s); p.lineTo(right, y - s);
+        p.lineTo(right, mid + t); p.lineTo(neck, mid + t); p.lineTo(neck, mid + s * 0.8f); p.close();
+        paint.setColor(ink);
+        c.drawPath(p, paint);
     }
 
     private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
@@ -306,7 +321,7 @@ final class KeypadView extends View {
         handler.removeCallbacks(hold);
         char k = codes[pressed];
         pressed = -1; pointer = -1;
-        if (tap && !held) listener.onTap(k);
+        if (tap && !held) listener.tapPad(k);
         listener.onRelease();
         invalidate();
     }

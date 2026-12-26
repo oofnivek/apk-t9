@@ -73,7 +73,7 @@ final class Dictionary {
         }
         words.addAll(offensive);
         if (digits.length() == 1)
-            for (char c : MultiTap.charsFor(digits.charAt(0)).toCharArray())
+            for (char c : MultiTap.lettersFor(digits.charAt(0)).toCharArray())
                 if (Character.isLetter(c) && !words.contains(String.valueOf(c).toUpperCase()))
                     words.add(String.valueOf(c));
         if (!words.isEmpty()) return new Match(new ArrayList<String>(words), true, false);
@@ -81,7 +81,7 @@ final class Dictionary {
         // Nothing fits: keep the last sensible guess and add the new key's first letter.
         int n = digits.length() - 1;
         String guess = find(digits.substring(0, n), learned).words.get(0)
-                + MultiTap.charsFor(digits.charAt(n)).charAt(0);
+                + MultiTap.lettersFor(digits.charAt(n)).charAt(0);
         return new Match(Arrays.asList(guess), false, true);
     }
 

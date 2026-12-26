@@ -1,8 +1,10 @@
 package t9.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -22,7 +24,11 @@ import android.widget.Toast;
 
 /** Enable, select and try the keyboard. */
 public class MainActivity extends Activity {
-    private Button words;
+    private static final String[] NUMPAD_NAMES = {"phone layout", "printed digits", "off"};
+    private static final String[] NUMPAD_CHOICES = {
+        "Phone layout: abc on 8, wxyz on 3", "Printed digits: abc on 2, wxyz on 9", "Off: ignore a physical numpad"
+    };
+    private Button words, numpad;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -58,22 +64,27 @@ public class MainActivity extends Activity {
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         root.addView(test);
 
+        numpad = new Button(this);
+        numpad.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { chooseNumpad(); }});
+        root.addView(numpad);
+
         TextView help = new TextView(this);
         help.setPadding(0, pad, 0, 0);
-        help.setText("T9: press each key once per letter. 4663 gives good, "
-                + "then * steps to home, gone…\n\n"
+        help.setText("T9: press each key once per letter. The keys for G O O D give good, "
+                + "then + steps to home, gone…\n\n"
+                + "The keys work the same on screen and on a physical numpad:\n\n"
                 + "0: accept the word and add a space\n"
-                + "1: punctuation\n"
-                + "*: next word, hold to spell a new word (it is remembered). "
+                + "+: next word, hold to spell a new word (it is remembered). "
                 + "With no word: symbols, hold for more\n"
-                + "#: abc / Abc / ABC, hold for 123\n"
-                + "⌫: delete, hold to repeat\n"
-                + "▶: accept the word or letter\n"
-                + "Hold any number key for its digit\n"
-                + "T9 on/off: hold to switch to pressing repeatedly for each letter\n"
-                + "↵: enter, hold to change keyboard\n\n"
+                + ".: punctuation, hold to accept the word or move right\n"
+                + "/: punctuation, hold for T9 on/off\n"
+                + "*: abc / Abc / ABC, hold for 123\n"
+                + "-: delete, hold to repeat. In 123 mode, hold to delete\n"
+                + "Enter: enter, hold to change keyboard\n"
+                + "Hold any number key for the digit on it\n"
+                + "T9 on/off: hold to switch to pressing repeatedly for each letter\n\n"
                 + "Tap a word in the strip above the keys to pick it.\n\n"
-                + "Skip apostrophes: 3668 gives don't.");
+                + "Skip apostrophes: the keys for D O N T give don't.");
         root.addView(help);
 
         Button logs = new Button(this);
@@ -88,9 +99,26 @@ public class MainActivity extends Activity {
         setContentView(outer);
     }
 
+    private SharedPreferences prefs() { return getSharedPreferences(KeypadService.PREFS, MODE_PRIVATE); }
+
+    private int numpadLayout() { return prefs().getInt(KeypadService.NUMPAD, KeypadService.NUMPAD_PHONE); }
+
+    private void showNumpad() { numpad.setText("Numpad: " + NUMPAD_NAMES[numpadLayout()]); }
+
+    private void chooseNumpad() {
+        new AlertDialog.Builder(this).setTitle("Numpad letters")
+                .setSingleChoiceItems(NUMPAD_CHOICES, numpadLayout(), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        prefs().edit().putInt(KeypadService.NUMPAD, which).apply();
+                        showNumpad();
+                        d.dismiss();
+                    }
+                }).show();
+    }
+
     /** Nothing here or in AppLog contains typed text or learned words. */
     private void copyLogs() {
-        SharedPreferences prefs = getSharedPreferences(KeypadService.PREFS, MODE_PRIVATE);
+        SharedPreferences prefs = prefs();
         String version;
         try {
             PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -104,6 +132,7 @@ public class MainActivity extends Activity {
                 + Integer.toHexString(getResources().getConfiguration().uiMode)
                 + "\nT9 Keypad selected: " + (ime != null && ime.startsWith(getPackageName() + "/"))
                 + "\nT9 on: " + prefs.getBoolean(KeypadService.PREDICT, true)
+                + "\nNumpad: " + NUMPAD_NAMES[numpadLayout()]
                 + "\nLearned words: " + new LearnedWords(prefs).all().size()
                 + "\n\n" + AppLog.read();
         ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("T9 Keypad logs", text));
@@ -112,7 +141,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        int n = new LearnedWords(getSharedPreferences(KeypadService.PREFS, MODE_PRIVATE)).all().size();
+        int n = new LearnedWords(prefs()).all().size();
         words.setText("My learned words (" + n + ")");
+        showNumpad();
     }
 }
